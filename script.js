@@ -1,5 +1,5 @@
 // === RÉGLAGE GLOBAL : Indiquez ici le nombre total de pages de votre site ===
-const NOMBRE_TOTAL_PAGES = 4;
+const NOMBRE_TOTAL_PAGES = 6;
 
 document.addEventListener('DOMContentLoaded', () => {
     if (window.VOCAL_APP_LOADED) return;
