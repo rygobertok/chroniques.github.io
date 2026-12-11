@@ -159,7 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
-            // 2. Clic sur "Lire la suite" pour afficher l'article complet avec surlignage, barre et pause/reprise
+            // 2. Clic sur "Lire la suite" pour afficher l'article complet avec surlignage, barre, pause et vitesse
             const readMoreBtn = card.querySelector('.btn-readmore');
             readMoreBtn.addEventListener('click', () => {
                 const modal = getOrCreateModal();
@@ -182,7 +182,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 progressBar.style.width = '0%';
 
-                // Création automatique du bouton Pause / Reprendre s'il n'existe pas encore
+                // Création du curseur de vitesse de lecture à gauche du pied de modale
+                let speedWrap = document.getElementById('modalSpeedWrap');
+                if (!speedWrap) {
+                    const savedRate = localStorage.getItem('vocal_speech_rate') || '0.90';
+                    speedWrap = document.createElement('div');
+                    speedWrap.id = 'modalSpeedWrap';
+                    speedWrap.style.cssText = 'display:flex; align-items:center; gap:0.5rem; margin-right:auto; font-size:0.85rem; font-weight:600; color:var(--text);';
+                    speedWrap.innerHTML = `
+                        <label for="modalSpeedRange">⚡ Vitesse :</label>
+                        <input type="range" id="modalSpeedRange" min="0.6" max="1.5" step="0.05" value="${savedRate}" style="width:95px; cursor:pointer; accent-color:var(--blue);">
+                        <span id="modalSpeedVal">${parseFloat(savedRate).toFixed(2)}x</span>
+                    `;
+                    modalFooter.insertBefore(speedWrap, speakBtn);
+
+                    const rangeInput = document.getElementById('modalSpeedRange');
+                    const valLabel = document.getElementById('modalSpeedVal');
+                    rangeInput.addEventListener('input', () => {
+                        valLabel.textContent = parseFloat(rangeInput.value).toFixed(2) + 'x';
+                        localStorage.setItem('vocal_speech_rate', rangeInput.value);
+                    });
+                }
+                speedWrap.style.display = 'flex';
+
+                // Création automatique du bouton Pause / Reprendre
                 let pauseBtn = document.getElementById('modalPauseBtn');
                 if (!pauseBtn) {
                     pauseBtn = document.createElement('button');
@@ -220,7 +243,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     pauseBtn.textContent = '⏸️ Pause';
                 };
 
-                // Bouton "Lire le texte"
+                // Bouton "Lire le texte" avec application de la vitesse choisie
                 speakBtn.onclick = () => {
                     window.speechSynthesis.cancel();
                     if (!fullText.trim()) return;
@@ -236,7 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ) || voices.find(v => v.lang.startsWith('fr'));
                     if (maleVoice) u.voice = maleVoice;
                     u.pitch = 0.85;
-                    u.rate = 0.90;
+                    u.rate = parseFloat(document.getElementById('modalSpeedRange').value) || 0.90;
 
                     u.onboundary = (event) => {
                         if (event.name === 'word') {
