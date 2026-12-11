@@ -1,9 +1,17 @@
 // === RÉGLAGE GLOBAL : Indiquez ici le nombre total de pages de votre site ===
-const NOMBRE_TOTAL_PAGES = 6;
+const NOMBRE_TOTAL_PAGES = 7;
 
 document.addEventListener('DOMContentLoaded', () => {
     if (window.VOCAL_APP_LOADED) return;
     window.VOCAL_APP_LOADED = true;
+    
+     // Injection automatique du style de la barre de progression dans la modale
+    const progressStyle = document.createElement('style');
+    progressStyle.textContent = `
+        .modal-progress-wrap { width: 100%; height: 4px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+        .modal-progress-bar { width: 0%; height: 100%; background: #38bdf8; transition: width 0.15s ease-out; }
+    `;
+    document.head.appendChild(progressStyle);
 
     const pageNum = parseInt(document.body.dataset.pageNum || '1', 10);
     const savedTotal = parseInt(localStorage.getItem('global_total_pages') || '1', 10);
@@ -151,16 +159,46 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
-            // 2. Clic sur "Lire la suite" pour afficher l'article complet
+            // 2. Clic sur "Lire la suite" pour afficher l'article complet avec surlignage, barre et pause/reprise
             const readMoreBtn = card.querySelector('.btn-readmore');
             readMoreBtn.addEventListener('click', () => {
                 const modal = getOrCreateModal();
+                const modalHeader = modal.querySelector('.modal-header');
+                const modalFooter = modal.querySelector('.modal-footer');
                 const modalImg = document.getElementById('modalImg');
                 const modalText = document.getElementById('modalText');
+                const speakBtn = document.getElementById('modalSpeakBtn');
+                const stopBtn = document.getElementById('modalStopBtn');
+                const fullText = txtIn.value;
+
+                // Barre de progression sous l'en-tête
+                let progressBar = document.getElementById('modalProgressBar');
+                if (!progressBar) {
+                    modalHeader.insertAdjacentHTML('afterend', `
+                        <div class="modal-progress-wrap">
+                            <div id="modalProgressBar" class="modal-progress-bar"></div>
+                        </div>`);
+                    progressBar = document.getElementById('modalProgressBar');
+                }
+                progressBar.style.width = '0%';
+
+                // Création automatique du bouton Pause / Reprendre s'il n'existe pas encore
+                let pauseBtn = document.getElementById('modalPauseBtn');
+                if (!pauseBtn) {
+                    pauseBtn = document.createElement('button');
+                    pauseBtn.type = 'button';
+                    pauseBtn.id = 'modalPauseBtn';
+                    pauseBtn.className = 'btn-stop';
+                    pauseBtn.style.fontWeight = '600';
+                    modalFooter.insertBefore(pauseBtn, stopBtn);
+                }
+                pauseBtn.textContent = '⏸️ Pause';
+                pauseBtn.style.display = 'none';
+
                 document.getElementById('modalTitle').textContent = subIn.value;
-                modalText.textContent = txtIn.value;
+                modalText.textContent = fullText;
                 modalText.style.display = 'block';
-                document.querySelector('.modal-footer').style.display = 'flex';
+                modalFooter.style.display = 'flex';
                 modalImg.style.maxHeight = '280px';
 
                 if (dz.classList.contains('has-img') && img.src) {
@@ -170,8 +208,83 @@ document.addEventListener('DOMContentLoaded', () => {
                     modalImg.style.display = 'none';
                 }
 
-                document.getElementById('modalSpeakBtn').onclick = () => card.querySelector('.btn-speak').click();
-                document.getElementById('modalStopBtn').onclick = () => window.speechSynthesis.cancel();
+                const escapeHtml = (str) => str
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;');
+
+                const resetHighlight = (completed = false) => {
+                    modalText.textContent = fullText;
+                    if (progressBar) progressBar.style.width = completed ? '100%' : '0%';
+                    pauseBtn.style.display = 'none';
+                    pauseBtn.textContent = '⏸️ Pause';
+                };
+
+                // Bouton "Lire le texte"
+                speakBtn.onclick = () => {
+                    window.speechSynthesis.cancel();
+                    if (!fullText.trim()) return;
+                    progressBar.style.width = '0%';
+                    pauseBtn.textContent = '⏸️ Pause';
+                    pauseBtn.style.display = 'inline-block';
+
+                    const u = new SpeechSynthesisUtterance(fullText);
+                    u.lang = 'fr-FR';
+                    const voices = window.speechSynthesis.getVoices();
+                    const maleVoice = voices.find(v =>
+                        v.lang.startsWith('fr') && /Henri|Paul|Thomas|Male|Homme|Daniel|Nicolas/i.test(v.name)
+                    ) || voices.find(v => v.lang.startsWith('fr'));
+                    if (maleVoice) u.voice = maleVoice;
+                    u.pitch = 0.85;
+                    u.rate = 0.90;
+
+                    u.onboundary = (event) => {
+                        if (event.name === 'word') {
+                            const start = event.charIndex;
+                            let end = start + (event.charLength || 0);
+                            if (!event.charLength) {
+                                const match = fullText.slice(start).match(/^[\wÀ-ÿ'-]+/);
+                                end = start + (match ? match[0].length : 1);
+                            }
+
+                            const percent = Math.min(100, Math.round((end / fullText.length) * 100));
+                            progressBar.style.width = percent + '%';
+
+                            const before = escapeHtml(fullText.slice(0, start));
+                            const current = escapeHtml(fullText.slice(start, end));
+                            const after = escapeHtml(fullText.slice(end));
+
+                            modalText.innerHTML = `${before}<span class="highlight-word" id="activeWord">${current}</span>${after}`;
+
+                            const activeEl = document.getElementById('activeWord');
+                            if (activeEl) {
+                                activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            }
+                        }
+                    };
+
+                    u.onend = () => resetHighlight(true);
+                    u.onerror = () => resetHighlight(false);
+                    window.speechSynthesis.speak(u);
+                };
+
+                // Bouton "Pause / Reprendre"
+                pauseBtn.onclick = () => {
+                    if (window.speechSynthesis.paused) {
+                        window.speechSynthesis.resume();
+                        pauseBtn.textContent = '⏸️ Pause';
+                    } else if (window.speechSynthesis.speaking) {
+                        window.speechSynthesis.pause();
+                        pauseBtn.textContent = '▶️ Reprendre';
+                    }
+                };
+
+                // Bouton "Stop"
+                stopBtn.onclick = () => {
+                    window.speechSynthesis.cancel();
+                    resetHighlight(false);
+                };
+
                 modal.showModal();
             });
         } else {
